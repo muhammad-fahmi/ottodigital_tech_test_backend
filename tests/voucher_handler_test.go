@@ -11,7 +11,8 @@ import (
 
 	"my-backend-app/database"
 	"my-backend-app/handlers"
-	"my-backend-app/models"
+	"my-backend-app/repositories"
+	"my-backend-app/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ import (
 type VoucherHandlerTestSuite struct {
 	suite.Suite
 	router  *gin.Engine
+	handler *handlers.Handler
 	brandID uuid.UUID
 }
 
@@ -39,23 +41,38 @@ func (suite *VoucherHandlerTestSuite) SetupSuite() {
 	// Initialize test database
 	database.InitDB()
 
-	// Create a test brand
-	brand := models.Brand{
+	// Create a test brand using repository
+	brandRepo := repositories.NewBrandRepository(database.GetDB())
+	brand := &repositories.Brand{
 		ID:          uuid.New(),
 		Name:        "Test Brand",
 		Description: "Test Brand Description",
 		LogoURL:     "https://example.com/logo.png",
 		IsActive:    true,
 	}
-	database.GetDB().Create(&brand)
+	brandRepo.Create(brand)
 	suite.brandID = brand.ID
+
+	// Initialize repositories
+	voucherRepo := repositories.NewVoucherRepository(database.GetDB())
+	customerRepo := repositories.NewCustomerRepository(database.GetDB())
+	transactionRepo := repositories.NewTransactionRepository(database.GetDB())
+
+	// Initialize services
+	brandService := services.NewBrandService(brandRepo)
+	voucherService := services.NewVoucherService(voucherRepo, brandRepo)
+	customerService := services.NewCustomerService(customerRepo)
+	transactionService := services.NewTransactionService(transactionRepo, customerRepo, voucherRepo)
+
+	// Initialize handler
+	suite.handler = handlers.NewHandler(brandService, voucherService, customerService, transactionService)
 
 	// Setup router
 	suite.router = gin.New()
-	suite.router.POST("/voucher", handlers.CreateVoucher)
-	suite.router.GET("/voucher", handlers.GetVoucher)
-	suite.router.GET("/voucher/brand", handlers.GetVouchersByBrand)
-	suite.router.GET("/voucher/all", handlers.GetVouchers)
+	suite.router.POST("/voucher", suite.handler.CreateVoucher)
+	suite.router.GET("/voucher", suite.handler.GetVoucher)
+	suite.router.GET("/voucher/brand", suite.handler.GetVouchersByBrand)
+	suite.router.GET("/voucher/all", suite.handler.GetVouchers)
 }
 
 func (suite *VoucherHandlerTestSuite) TearDownSuite() {

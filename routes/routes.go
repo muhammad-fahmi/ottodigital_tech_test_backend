@@ -2,47 +2,65 @@ package routes
 
 import (
 	"my-backend-app/handlers"
+	"my-backend-app/repositories"
+	"my-backend-app/services"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // SetupRoutes configures all API routes
-func SetupRoutes(r *gin.Engine) {
+func SetupRoutes(r *gin.Engine, db *gorm.DB) {
+	// Initialize repositories
+	brandRepo := repositories.NewBrandRepository(db)
+	voucherRepo := repositories.NewVoucherRepository(db)
+	customerRepo := repositories.NewCustomerRepository(db)
+	transactionRepo := repositories.NewTransactionRepository(db)
+
+	// Initialize services
+	brandService := services.NewBrandService(brandRepo)
+	voucherService := services.NewVoucherService(voucherRepo, brandRepo)
+	customerService := services.NewCustomerService(customerRepo)
+	transactionService := services.NewTransactionService(transactionRepo, customerRepo, voucherRepo)
+
+	// Initialize handlers
+	handler := handlers.NewHandler(brandService, voucherService, customerService, transactionService)
+
 	// API v1 group
 	v1 := r.Group("/api/v1")
 	{
 		// Brand routes
 		brands := v1.Group("/brand")
 		{
-			brands.POST("", handlers.CreateBrand)
-			brands.GET("", handlers.GetBrands)
-			brands.GET("/:id", handlers.GetBrand)
+			brands.POST("", handler.CreateBrand)
+			brands.GET("", handler.GetBrands)
+			brands.GET("/:id", handler.GetBrand)
 		}
 
 		// Voucher routes
 		vouchers := v1.Group("/voucher")
 		{
-			vouchers.POST("", handlers.CreateVoucher)
-			vouchers.GET("", handlers.GetVoucher)
-			vouchers.GET("/brand", handlers.GetVouchersByBrand)
-			vouchers.GET("/all", handlers.GetVouchers)
+			vouchers.POST("", handler.CreateVoucher)
+			vouchers.GET("", handler.GetVoucher)
+			vouchers.GET("/brand", handler.GetVouchersByBrand)
+			vouchers.GET("/all", handler.GetVouchers)
 		}
 
 		// Customer routes
 		customers := v1.Group("/customer")
 		{
-			customers.POST("", handlers.CreateCustomer)
-			customers.GET("", handlers.GetCustomers)
-			customers.GET("/:id", handlers.GetCustomer)
-			customers.PUT("/:id/points", handlers.UpdateCustomerPoints)
+			customers.POST("", handler.CreateCustomer)
+			customers.GET("", handler.GetCustomers)
+			customers.GET("/:id", handler.GetCustomer)
+			customers.PUT("/:id/points", handler.UpdateCustomerPoints)
 		}
 
 		// Transaction routes
 		transactions := v1.Group("/transaction")
 		{
-			transactions.POST("/redemption", handlers.CreateRedemption)
-			transactions.GET("/redemption", handlers.GetTransactionDetail)
-			transactions.GET("/customer", handlers.GetCustomerTransactions)
+			transactions.POST("/redemption", handler.CreateRedemption)
+			transactions.GET("/redemption", handler.GetTransactionDetail)
+			transactions.GET("/customer", handler.GetCustomerTransactions)
 		}
 	}
 

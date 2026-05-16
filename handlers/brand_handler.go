@@ -4,12 +4,34 @@ import (
 	"net/http"
 	"strconv"
 
-	"my-backend-app/database"
-	"my-backend-app/models"
+	"my-backend-app/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
+
+// Handler contains all service dependencies
+type Handler struct {
+	BrandService      *services.BrandService
+	VoucherService    *services.VoucherService
+	CustomerService   *services.CustomerService
+	TransactionService *services.TransactionService
+}
+
+// NewHandler creates a new handler instance with all services
+func NewHandler(
+	brandService *services.BrandService,
+	voucherService *services.VoucherService,
+	customerService *services.CustomerService,
+	transactionService *services.TransactionService,
+) *Handler {
+	return &Handler{
+		BrandService:       brandService,
+		VoucherService:     voucherService,
+		CustomerService:    customerService,
+		TransactionService: transactionService,
+	}
+}
 
 // CreateBrandRequest represents the request body for creating a brand
 type CreateBrandRequest struct {
@@ -20,27 +42,26 @@ type CreateBrandRequest struct {
 }
 
 // CreateBrand creates a new brand
-func CreateBrand(c *gin.Context) {
+func (h *Handler) CreateBrand(c *gin.Context) {
 	var req CreateBrandRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Validate name length
-	if len(req.Name) < 2 || len(req.Name) > 255 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Brand name must be between 2 and 255 characters"})
-		return
-	}
-
-	brand := models.Brand{
+	input := services.CreateBrandInput{
 		Name:        req.Name,
 		Description: req.Description,
 		LogoURL:     req.LogoURL,
 		IsActive:    req.IsActive,
 	}
 
-	if err := database.GetDB().Create(&brand).Error; err != nil {
+	brand, err := h.BrandService.CreateBrand(input)
+	if err != nil {
+		if err == services.ErrInvalidBrandName {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create brand"})
 		return
 	}
@@ -52,7 +73,7 @@ func CreateBrand(c *gin.Context) {
 }
 
 // GetBrand gets a single brand by ID
-func GetBrand(c *gin.Context) {
+func (h *Handler) GetBrand(c *gin.Context) {
 	id := c.Param("id")
 	brandID, err := uuid.Parse(id)
 	if err != nil {
@@ -60,8 +81,8 @@ func GetBrand(c *gin.Context) {
 		return
 	}
 
-	var brand models.Brand
-	if err := database.GetDB().First(&brand, "id = ?", brandID).Error; err != nil {
+	brand, err := h.BrandService.GetBrand(brandID)
+	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Brand not found"})
 		return
 	}
@@ -70,16 +91,12 @@ func GetBrand(c *gin.Context) {
 }
 
 // GetBrands gets all brands with pagination
-func GetBrands(c *gin.Context) {
+func (h *Handler) GetBrands(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	offset := (page - 1) * limit
 
-	var brands []models.Brand
-	var total int64
-
-	database.GetDB().Model(&models.Brand{}).Count(&total)
-	if err := database.GetDB().Offset(offset).Limit(limit).Find(&brands).Error; err != nil {
+	brands, total, err := h.BrandService.GetAllBrands(page, limit)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch brands"})
 		return
 	}

@@ -5,8 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"my-backend-app/database"
-	"my-backend-app/models"
+	"my-backend-app/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -23,7 +22,7 @@ type CreateVoucherRequest struct {
 }
 
 // CreateVoucher creates a new voucher
-func CreateVoucher(c *gin.Context) {
+func (h *Handler) CreateVoucher(c *gin.Context) {
 	var req CreateVoucherRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -37,36 +36,21 @@ func CreateVoucher(c *gin.Context) {
 		return
 	}
 
-	// Check if brand exists
-	var brand models.Brand
-	if err := database.GetDB().First(&brand, "id = ?", brandID).Error; err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Brand not found"})
-		return
-	}
-
-	// Validate cost in point
-	if req.CostInPoint <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Cost in point must be greater than 0"})
-		return
-	}
-
-	// Validate date range
-	if !req.ValidFrom.IsZero() && !req.ValidTo.IsZero() && req.ValidFrom.After(req.ValidTo) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Valid from date must be before valid to date"})
-		return
-	}
-
-	voucher := models.Voucher{
+	input := services.CreateVoucherInput{
 		BrandID:     brandID,
 		Name:        req.Name,
 		Description: req.Description,
 		CostInPoint: req.CostInPoint,
 		ValidFrom:   req.ValidFrom,
 		ValidTo:     req.ValidTo,
-		IsActive:    true,
 	}
 
-	if err := database.GetDB().Create(&voucher).Error; err != nil {
+	voucher, err := h.VoucherService.CreateVoucher(input)
+	if err != nil {
+		if err == services.ErrBrandNotFound || err.Error() == "cost in point must be greater than 0" || err == services.ErrInvalidDateRange {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create voucher"})
 		return
 	}
@@ -78,7 +62,7 @@ func CreateVoucher(c *gin.Context) {
 }
 
 // GetVoucher gets a single voucher by ID
-func GetVoucher(c *gin.Context) {
+func (h *Handler) GetVoucher(c *gin.Context) {
 	id := c.Query("id")
 	if id == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Voucher ID is required"})
@@ -91,8 +75,8 @@ func GetVoucher(c *gin.Context) {
 		return
 	}
 
-	var voucher models.Voucher
-	if err := database.GetDB().Preload("Brand").First(&voucher, "id = ?", voucherID).Error; err != nil {
+	voucher, err := h.VoucherService.GetVoucher(voucherID)
+	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Voucher not found"})
 		return
 	}
@@ -101,7 +85,7 @@ func GetVoucher(c *gin.Context) {
 }
 
 // GetVouchersByBrand gets all vouchers for a specific brand
-func GetVouchersByBrand(c *gin.Context) {
+func (h *Handler) GetVouchersByBrand(c *gin.Context) {
 	brandID := c.Query("id")
 	if brandID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Brand ID is required"})
@@ -116,13 +100,9 @@ func GetVouchersByBrand(c *gin.Context) {
 
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	offset := (page - 1) * limit
 
-	var vouchers []models.Voucher
-	var total int64
-
-	database.GetDB().Model(&models.Voucher{}).Where("brand_id = ?", parsedBrandID).Count(&total)
-	if err := database.GetDB().Where("brand_id = ?", parsedBrandID).Offset(offset).Limit(limit).Find(&vouchers).Error; err != nil {
+	vouchers, total, err := h.VoucherService.GetVouchersByBrand(parsedBrandID, page, limit)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch vouchers"})
 		return
 	}
@@ -138,16 +118,12 @@ func GetVouchersByBrand(c *gin.Context) {
 }
 
 // GetVouchers gets all vouchers with pagination
-func GetVouchers(c *gin.Context) {
+func (h *Handler) GetVouchers(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	offset := (page - 1) * limit
 
-	var vouchers []models.Voucher
-	var total int64
-
-	database.GetDB().Model(&models.Voucher{}).Count(&total)
-	if err := database.GetDB().Preload("Brand").Offset(offset).Limit(limit).Find(&vouchers).Error; err != nil {
+	vouchers, total, err := h.VoucherService.GetAllVouchers(page, limit)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch vouchers"})
 		return
 	}
