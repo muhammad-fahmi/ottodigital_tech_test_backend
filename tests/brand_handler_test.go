@@ -10,6 +10,8 @@ import (
 
 	"my-backend-app/database"
 	"my-backend-app/handlers"
+	"my-backend-app/repositories"
+	"my-backend-app/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -19,7 +21,8 @@ import (
 
 type BrandHandlerTestSuite struct {
 	suite.Suite
-	router *gin.Engine
+	router  *gin.Engine
+	handler *handlers.Handler
 }
 
 func (suite *BrandHandlerTestSuite) SetupSuite() {
@@ -35,11 +38,26 @@ func (suite *BrandHandlerTestSuite) SetupSuite() {
 	// Initialize test database
 	database.InitDB()
 
+	// Initialize repositories
+	brandRepo := repositories.NewBrandRepository(database.GetDB())
+	voucherRepo := repositories.NewVoucherRepository(database.GetDB())
+	customerRepo := repositories.NewCustomerRepository(database.GetDB())
+	transactionRepo := repositories.NewTransactionRepository(database.GetDB())
+
+	// Initialize services
+	brandService := services.NewBrandService(brandRepo)
+	voucherService := services.NewVoucherService(voucherRepo, brandRepo)
+	customerService := services.NewCustomerService(customerRepo)
+	transactionService := services.NewTransactionService(transactionRepo, customerRepo, voucherRepo)
+
+	// Initialize handler
+	suite.handler = handlers.NewHandler(brandService, voucherService, customerService, transactionService)
+
 	// Setup router
 	suite.router = gin.New()
-	suite.router.POST("/brand", handlers.CreateBrand)
-	suite.router.GET("/brand", handlers.GetBrands)
-	suite.router.GET("/brand/:id", handlers.GetBrand)
+	suite.router.POST("/brand", suite.handler.CreateBrand)
+	suite.router.GET("/brand", suite.handler.GetBrands)
+	suite.router.GET("/brand/:id", suite.handler.GetBrand)
 }
 
 func (suite *BrandHandlerTestSuite) TearDownSuite() {

@@ -42,8 +42,8 @@ func main() {
 		c.Next()
 	})
 
-	// Setup routes
-	routes.SetupRoutes(r)
+	// Setup routes with database connection
+	routes.SetupRoutes(r, database.GetDB())
 
 	// Get port from environment variable
 	port := os.Getenv("SERVER_PORT")
